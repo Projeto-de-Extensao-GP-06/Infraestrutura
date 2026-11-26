@@ -1,0 +1,57 @@
+# ------------------------------------------------------------------------------
+# Terraform Variables Example for Simplified SGPJ Infrastructure
+#
+# Copy this file to terraform.tfvars and update the values according to your
+# environment before running terraform apply.
+#
+# Example:
+#   cp terraform.tfvars.example terraform.tfvars
+#   # Edit terraform.tfvars with your values
+#   ./deploy.sh
+# ------------------------------------------------------------------------------
+
+# AWS Region
+region = "us-east-1"
+
+# Project name (used as prefix for all resources)
+project_name = "sgpj"
+
+# Network Configuration
+vpc_cidr = "10.0.0.0/16"
+
+public_subnet_cidrs = [
+  "10.0.1.0/24",
+  "10.0.2.0/24"
+]
+
+private_subnet_cidrs = [
+  "10.0.10.0/24",
+  "10.0.11.0/24"
+]
+
+availability_zones = [
+  "us-east-1a",
+  "us-east-1b"
+]
+
+# EC2 Configuration
+instance_type = "t3.small"
+backend_instance_type = "t3.medium"
+db_instance_type = "t3.medium"
+
+# AWS Key Pair name (for SSH access to EC2 instances)
+# IMPORTANT: This key pair must already exist in your AWS account
+key_name = "vockey"
+
+# AMI ID (Ubuntu 20.04 LTS - update if needed for your region)
+ami_id = "ami-0ec10929233384c7f"
+
+# Observability Configuration
+# Set to true to create observability stack (Grafana, Prometheus, Loki)
+enable_observability = false
+observability_instance_type = "t3.medium"
+
+# Database Configuration
+db_username = "admin"
+db_password = "your_secure_password_here"
+db_name = "sgpj"
