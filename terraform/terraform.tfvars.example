@@ -28,3 +28,7 @@ enable_data_lake_iam = false
 rds_password = "1234"
 rds_db_name  = "sgpj"
 rds_username = "admin"
+
+# ── Cache Redis na EC2 observability ────────────────────────
+redis_password  = "sgpj_redis_2026"
+redis_maxmemory = "256mb"

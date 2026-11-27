@@ -1,0 +1,9 @@
+---
+redis_image: "redis:8.8-alpine"
+redis_container_name: "sgpj-redis"
+redis_network: "observability-net"
+redis_host_port: "{{ redis_port | default(6379) }}"
+redis_container_port: 6379
+redis_maxmemory: "256mb"
+redis_maxmemory_policy: "allkeys-lru"
+redis_password_effective: "{{ redis_password | default(lookup('env', 'REDIS_PASSWORD'), true) | default('sgpj_redis_2026', true) }}"

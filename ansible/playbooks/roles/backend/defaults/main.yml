@@ -13,6 +13,11 @@ backend_redirect_uri: "{{ redirect_uri | default(lookup('env', 'REDIRECT_URI'), 
 backend_cookie_secure: "{{ cookie_secure | default(lookup('env', 'COOKIE_SECURE'), true) | default('false', true) }}"
 backend_datajud_api_key: "{{ datajud_api_key | default(lookup('env', 'DATAJUD_API_KEY'), true) | default('', true) }}"
 backend_cloudflare_secret_key: "{{ cloudflare_secret_key | default(lookup('env', 'CLOUDFLARE_SECRET_KEY'), true) | default('', true) }}"
+backend_redis_host: "{{ redis_host | default(lookup('env', 'REDIS_HOST'), true) | default('', true) }}"
+backend_redis_port: "{{ redis_port | default(lookup('env', 'REDIS_PORT'), true) | default(6379, true) }}"
+backend_redis_password: "{{ redis_password | default(lookup('env', 'REDIS_PASSWORD'), true) | default('sgpj_redis_2026', true) }}"
+backend_cache_type: "{{ 'redis' if (enable_observability | default(false) | bool and (backend_redis_host | length > 0)) else 'none' }}"
+backend_cache_ttl_minutes: "{{ cache_ttl_minutes | default(30, true) }}"
 
 # -- MarIA Agent (Python FastAPI) ----------------------------------------------
 agent_image: "{{ ecr_agent_image | default('sgpj-agent:latest') }}"

@@ -36,6 +36,17 @@ output "db_port" {
   value       = 3306
 }
 
+# -- Cache Redis (Container Docker na EC2 observability) ---------------------
+output "redis_private_ip" {
+  description = "IP privado do servidor Redis (na instancia de observabilidade)"
+  value       = var.enable_observability ? module.compute.observability_private_ip : null
+}
+
+output "redis_port" {
+  description = "Porta do servidor Redis"
+  value       = var.redis_port
+}
+
 # -- Load Balancer -----------------------------------------------------------
 output "alb_dns" {
   description = "DNS do Load Balancer"

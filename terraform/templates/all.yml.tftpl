@@ -37,3 +37,9 @@ backup_sns_topic_arn: "${backup_sns_topic_arn}"
 # -- Configuracao de Observabilidade (Opcional) -----------------------------
 enable_observability: ${enable_observability}
 observability_host: "${observability_ip}"
+
+# -- Cache Redis (na EC2 de Observabilidade) --------------------------------
+redis_host: "${redis_host}"
+redis_port: ${redis_port}
+redis_password: "${redis_password}"
+redis_maxmemory: "${redis_maxmemory}"

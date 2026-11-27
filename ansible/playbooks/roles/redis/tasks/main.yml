@@ -1,0 +1,54 @@
+---
+- name: Validar que a senha do Redis esta definida
+  ansible.builtin.assert:
+    that:
+      - redis_password_effective | length > 0
+    fail_msg: "redis_password nao definido para o container Redis."
+
+- name: Criar rede Docker de observabilidade/cache
+  community.docker.docker_network:
+    name: "{{ redis_network }}"
+
+- name: Subir container do Redis (cache em memoria)
+  community.docker.docker_container:
+    name: "{{ redis_container_name }}"
+    image: "{{ redis_image }}"
+    state: started
+    restart_policy: unless-stopped
+    recreate: true
+    pull: always
+    networks:
+      - name: "{{ redis_network }}"
+    ports:
+      - "{{ redis_host_port }}:{{ redis_container_port }}"
+    command:
+      - redis-server
+      - --appendonly
+      - "no"
+      - --save
+      - ""
+      - --maxmemory
+      - "{{ redis_maxmemory }}"
+      - --maxmemory-policy
+      - "{{ redis_maxmemory_policy }}"
+      - --requirepass
+      - "{{ redis_password_effective }}"
+
+- name: Aguardar o Redis aceitar conexoes na porta {{ redis_host_port }}
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ redis_host_port }}"
+    delay: 2
+    timeout: 45
+    state: started
+
+- name: Validar resposta autenticada do Redis (PING -> PONG)
+  ansible.builtin.command: >
+    docker exec {{ redis_container_name }}
+    redis-cli -a {{ redis_password_effective }} --no-auth-warning ping
+  register: redis_ping
+  until: redis_ping.rc == 0 and ('PONG' in redis_ping.stdout)
+  retries: 15
+  delay: 2
+  changed_when: false
+  no_log: true

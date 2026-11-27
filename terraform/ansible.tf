@@ -39,6 +39,10 @@ resource "local_file" "ansible_vars" {
     ecr_agent_url        = aws_ecr_repository.agent.repository_url
     enable_observability = var.enable_observability
     observability_ip     = var.enable_observability ? module.compute.observability_private_ip : ""
+    redis_host           = var.enable_observability ? module.compute.observability_private_ip : ""
+    redis_port           = var.redis_port
+    redis_password       = var.redis_password
+    redis_maxmemory      = var.redis_maxmemory
     bronze_bucket        = local.bronze_bucket
 
     database_backup_bucket = local.database_backup_bucket

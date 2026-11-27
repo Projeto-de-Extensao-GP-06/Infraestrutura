@@ -239,6 +239,14 @@ resource "aws_security_group" "observability" {
     cidr_blocks = [var.vpc_cidr]
   }
 
+  ingress {
+    description     = "Redis cache (apenas do backend)"
+    from_port       = var.redis_port
+    to_port         = var.redis_port
+    protocol        = "tcp"
+    security_groups = [aws_security_group.backend.id]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0

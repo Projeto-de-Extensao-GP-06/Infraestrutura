@@ -139,6 +139,26 @@ variable "rds_password" {
   sensitive   = true
 }
 
+# -- Cache Redis (Container Docker na EC2 observability) -----------------------
+variable "redis_port" {
+  description = "Porta do servidor Redis"
+  type        = number
+  default     = 6379
+}
+
+variable "redis_password" {
+  description = "Senha do servidor Redis (requirepass)"
+  type        = string
+  default     = "sgpj_redis_2026"
+  sensitive   = true
+}
+
+variable "redis_maxmemory" {
+  description = "Limite de memoria do cache Redis na instancia de observabilidade"
+  type        = string
+  default     = "256mb"
+}
+
 # -- Credenciais AWS (usadas para propagar ao WSL no provisioner local-exec) ----
 # Lidas automaticamente das variaveis de ambiente AWS_ACCESS_KEY_ID etc.
 variable "aws_access_key_id" {
