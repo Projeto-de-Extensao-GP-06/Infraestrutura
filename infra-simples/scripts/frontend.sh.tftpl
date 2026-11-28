@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec > >(tee -a /var/log/sgpj-bootstrap.log | logger -t sgpj-bootstrap -s 2>/dev/console) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y docker.io awscli
+systemctl enable --now docker
+snap install amazon-ssm-agent --classic || true
+systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service || true
+
+mkdir -p /etc/sgpj
+cat >/etc/nginx-sgpj.conf <<'NGINX'
+server {
+    listen 80 default_server;
+    server_name _;
+
+    location /api/ {
+        proxy_pass http://${backend_private_ip}:8080/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_read_timeout 300s;
+        proxy_buffering off;
+    }
+
+    # Microsoft OAuth returns directly to this Java callback.
+    location = /login/oauth2/code/azure {
+        proxy_pass http://${backend_private_ip}:8080/login/oauth2/code/azure;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    }
+
+    # Existing Java APIs use root paths; keep the SPA route distinct by
+    # forwarding only non-HTML requests for these controller roots.
+    location ~ ^/(auth|siglaTribunais|usuarios|cargos|permissoes|processo|processos|clientes|fasesProcesso|tiposDocumento|tiposAlteracao|solicitacoes|dashboard|motivosStatusProcesso|statusClientes|prioridades|documentos|api-onedrive|historico|login)(/|$) {
+        error_page 418 = @frontend;
+        if ($http_accept ~* "text/html") { return 418; }
+        proxy_pass http://${backend_private_ip}:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_read_timeout 300s;
+        proxy_buffering off;
+    }
+
+    location @frontend {
+        root /usr/share/nginx/html;
+        try_files $uri /index.html;
+    }
+
+    location /agent/ {
+        proxy_pass http://${backend_private_ip}:8000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_read_timeout 300s;
+        proxy_buffering off;
+    }
+
+    location = /health {
+        access_log off;
+        return 200 'ok';
+        add_header Content-Type text/plain;
+    }
+
+    location / {
+        root /usr/share/nginx/html;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+    }
+}
+NGINX
+
+cat >/usr/local/bin/sgpj-deploy-frontend <<'DEPLOY'
+#!/usr/bin/env bash
+set -euo pipefail
+REGION='${region}'
+IMAGE='${frontend_image}'
+REGISTRY="$(printf '%s' "$IMAGE" | cut -d/ -f1)"
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+docker pull "$IMAGE:latest"
+docker rm -f sgpj-frontend >/dev/null 2>&1 || true
+docker run -d --name sgpj-frontend --restart unless-stopped -p 80:80 \
+  -v /etc/nginx-sgpj.conf:/etc/nginx/conf.d/default.conf:ro "$IMAGE:latest"
+DEPLOY
+chmod 0750 /usr/local/bin/sgpj-deploy-frontend
+
+for attempt in $(seq 1 120); do
+  if aws ecr describe-images --region '${region}' --repository-name '${project_name}-frontend' --image-ids imageTag=latest >/dev/null 2>&1; then
+    /usr/local/bin/sgpj-deploy-frontend
+    exit 0
+  fi
+  sleep 15
+done
+echo "Frontend image was not published to ECR before the bootstrap timeout" >&2
+exit 1

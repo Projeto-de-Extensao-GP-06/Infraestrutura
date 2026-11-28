@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec > >(tee -a /var/log/sgpj-bootstrap.log | logger -t sgpj-bootstrap -s 2>/dev/console) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y docker.io awscli jq
+systemctl enable --now docker
+snap install amazon-ssm-agent --classic || true
+systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service || true
+
+mkdir -p /etc/sgpj
+chmod 0700 /etc/sgpj
+cat >/etc/sgpj/runtime.conf <<'CONF'
+AWS_REGION='${region}'
+APP_SECRETS_ARN='${app_secrets_arn}'
+PROJECT_NAME='${project_name}'
+DB_NAME='${db_name}'
+DB_USERNAME='${db_username}'
+BACKEND_IMAGE='${backend_image}'
+AGENT_IMAGE='${agent_image}'
+CONF
+chmod 0600 /etc/sgpj/runtime.conf
+
+cat >/usr/local/bin/sgpj-deploy-backend <<'DEPLOY'
+#!/usr/bin/env bash
+set -euo pipefail
+source /etc/sgpj/runtime.conf
+if [[ -z "$APP_SECRETS_ARN" ]]; then
+  echo "APP_SECRETS_ARN is empty; application containers are not started." >&2
+  exit 3
+fi
+
+REGISTRY="$(printf '%s' "$BACKEND_IMAGE" | cut -d/ -f1)"
+aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+docker pull "$BACKEND_IMAGE:latest"
+docker pull "$AGENT_IMAGE:latest"
+
+SECRET_JSON="$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$APP_SECRETS_ARN" --query SecretString --output text)"
+get_secret() { jq -er --arg key "$1" '.[$key] | select(. != null and . != "")' <<<"$SECRET_JSON"; }
+DB_PASSWORD="$(get_secret DB_PASSWORD)"
+JWT_SECRET="$(get_secret JWT_SECRET)"
+RABBITMQ_USERNAME="$(get_secret RABBITMQ_USERNAME)"
+RABBITMQ_PASSWORD="$(get_secret RABBITMQ_PASSWORD)"
+
+docker network inspect sgpj >/dev/null 2>&1 || docker network create sgpj
+docker volume create sgpj-mysql >/dev/null
+docker volume create sgpj-rabbitmq >/dev/null
+
+if ! docker container inspect sgpj-mysql >/dev/null 2>&1; then
+  docker run -d --name sgpj-mysql --network sgpj --network-alias mysql --restart unless-stopped \
+    -v sgpj-mysql:/var/lib/mysql \
+    -e MYSQL_ROOT_PASSWORD="$DB_PASSWORD" -e MYSQL_DATABASE="$DB_NAME" \
+    -e MYSQL_USER="$DB_USERNAME" -e MYSQL_PASSWORD="$DB_PASSWORD" mysql:8.0
+fi
+docker start sgpj-mysql >/dev/null 2>&1 || true
+if ! docker container inspect sgpj-rabbitmq >/dev/null 2>&1; then
+  docker run -d --name sgpj-rabbitmq --network sgpj --network-alias rabbitmq --restart unless-stopped \
+    -v sgpj-rabbitmq:/var/lib/rabbitmq -e RABBITMQ_DEFAULT_USER="$RABBITMQ_USERNAME" \
+    -e RABBITMQ_DEFAULT_PASS="$RABBITMQ_PASSWORD" rabbitmq:4-management
+fi
+docker start sgpj-rabbitmq >/dev/null 2>&1 || true
+
+for attempt in $(seq 1 60); do
+  if docker exec sgpj-mysql mysqladmin ping -uroot -p"$DB_PASSWORD" --silent >/dev/null 2>&1; then break; fi
+  sleep 5
+done
+for attempt in $(seq 1 60); do
+  if docker exec sgpj-rabbitmq rabbitmq-diagnostics -q ping >/dev/null 2>&1; then break; fi
+  sleep 5
+done
+
+MAIL_HOST="$(jq -r '.SPRING_MAIL_HOST // empty' <<<"$SECRET_JSON")"
+MAIL_PORT="$(jq -r '.SPRING_MAIL_PORT // "587"' <<<"$SECRET_JSON")"
+MAIL_USER="$(jq -r '.SPRING_MAIL_USERNAME // empty' <<<"$SECRET_JSON")"
+MAIL_PASSWORD="$(jq -r '.SPRING_MAIL_PASSWORD // empty' <<<"$SECRET_JSON")"
+MAIL_FROM="$(jq -r '.SPRING_MAIL_USERNAME_FROM // .SPRING_MAIL_USERNAME // empty' <<<"$SECRET_JSON")"
+JWT_VALIDITY="$(jq -r '.JWT_VALIDITY // "900"' <<<"$SECRET_JSON")"
+JWT_REFRESH_VALIDITY="$(jq -r '.JWT_REFRESH_VALIDITY // "816400"' <<<"$SECRET_JSON")"
+FRONTEND_URL="$(jq -r '.FRONTEND_URL // empty' <<<"$SECRET_JSON")"
+REDIRECT_URI="$(jq -r '.REDIRECT_URI // empty' <<<"$SECRET_JSON")"
+CLIENT_ID="$(jq -r '.CLIENT_ID // empty' <<<"$SECRET_JSON")"
+CLIENT_SECRET="$(jq -r '.CLIENT_SECRET // empty' <<<"$SECRET_JSON")"
+TENANT_ID="$(jq -r '.TENANT_ID // "common"' <<<"$SECRET_JSON")"
+DATAJUD_API_KEY="$(jq -r '.DATAJUD_API_KEY // empty' <<<"$SECRET_JSON")"
+CLOUDFLARE_SECRET_KEY="$(jq -r '.CLOUDFLARE_SECRET_KEY // empty' <<<"$SECRET_JSON")"
+LLM_API_KEY="$(get_secret LLM_API_KEY)"
+LLM_MODEL="$(get_secret LLM_MODEL)"
+
+docker rm -f sgpj-backend sgpj-agent >/dev/null 2>&1 || true
+docker run -d --name sgpj-backend --network sgpj --restart unless-stopped -p 8080:8080 \
+  -e DB_HOST=mysql -e DB_NAME="$DB_NAME" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
+  -e JWT_SECRET="$JWT_SECRET" -e JWT_VALIDITY="$JWT_VALIDITY" -e JWT_REFRESH_VALIDITY="$JWT_REFRESH_VALIDITY" \
+  -e COOKIE_SECURE=true -e SECURITY_VALIDATE_SECRETS=true -e SPRING_JPA_SHOW_SQL=false \
+  -e FRONTEND_URL="$FRONTEND_URL" -e REDIRECT_URI="$REDIRECT_URI" \
+  -e CLIENT_ID="$CLIENT_ID" -e CLIENT_SECRET="$CLIENT_SECRET" -e TENANT_ID="$TENANT_ID" \
+  -e DATAJUD_API_KEY="$DATAJUD_API_KEY" -e CLOUDFLARE_SECRET_KEY="$CLOUDFLARE_SECRET_KEY" \
+  -e SPRING_MAIL_HOST="$MAIL_HOST" -e SPRING_MAIL_PORT="$MAIL_PORT" \
+  -e SPRING_MAIL_USERNAME="$MAIL_USER" -e SPRING_MAIL_PASSWORD="$MAIL_PASSWORD" \
+  -e SPRING_MAIL_USERNAME_FROM="$MAIL_FROM" -e SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true \
+  -e SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true -e SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED=true \
+  -e RABBITMQ_HOST=rabbitmq -e RABBITMQ_PORT=5672 -e RABBITMQ_USERNAME="$RABBITMQ_USERNAME" \
+  -e RABBITMQ_PASSWORD="$RABBITMQ_PASSWORD" "$BACKEND_IMAGE:latest"
+
+docker run -d --name sgpj-agent --network sgpj --restart unless-stopped -p 8000:8000 \
+  -e LLM_API_KEY="$LLM_API_KEY" -e LLM_MODEL="$LLM_MODEL" -e JWT_SECRET="$JWT_SECRET" \
+  -e COOKIE_SECURE=true "$AGENT_IMAGE:latest"
+DEPLOY
+chmod 0750 /usr/local/bin/sgpj-deploy-backend
+
+if [[ -z '${app_secrets_arn}' ]]; then
+  echo "APP_SECRETS_ARN is unset; host is ready, but application containers require a Secrets Manager secret." >&2
+  exit 0
+fi
+
+for attempt in $(seq 1 120); do
+  if aws ecr describe-images --region '${region}' --repository-name '${project_name}-backend' --image-ids imageTag=latest >/dev/null 2>&1 \
+    && aws ecr describe-images --region '${region}' --repository-name '${project_name}-agent' --image-ids imageTag=latest >/dev/null 2>&1; then
+    /usr/local/bin/sgpj-deploy-backend
+    exit 0
+  fi
+  sleep 15
+done
+echo "Application images were not published to ECR before the bootstrap timeout" >&2
+exit 1

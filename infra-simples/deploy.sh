@@ -44,9 +44,10 @@ TERRAFORM_DIR="$SCRIPT_DIR"
 ACTION="${1:-deploy}"
 
 # Default paths - adjust these to your actual project locations
-DEFAULT_FRONTEND_PATH="../../../Frontend"
-DEFAULT_BACKEND_PATH="../../../Backend"
-DEFAULT_AGENT_PATH="../../../Agent-Backend"
+DEFAULT_FRONTEND_PATH="$SCRIPT_DIR/../../Frontend"
+DEFAULT_BACKEND_PATH="$SCRIPT_DIR/../../Backend"
+DEFAULT_AGENT_PATH="$SCRIPT_DIR/../../Agent-Backend"
+PROJECT_NAME="${PROJECT_NAME:-sgpj}"
 
 # Allow override via environment variables
 FRONTEND_PATH="${FRONTEND_PATH:-$DEFAULT_FRONTEND_PATH}"
@@ -81,7 +82,11 @@ check_aws_credentials() {
   fi
 
   ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-  REGION=$(aws configure get region 2>/dev/null || echo "us-east-1")
+  if [[ -n "${AWS_REGION:-}" ]]; then
+    REGION="$AWS_REGION"
+  else
+    REGION="$(aws configure get region 2>/dev/null || echo "us-east-1")"
+  fi
 
   success "AWS credentials valid (Account: $ACCOUNT_ID, Region: $REGION)"
 }
@@ -109,7 +114,7 @@ build_images() {
     docker build -t sgpj-frontend:latest .
     success "Frontend image built"
   else
-    warn "Frontend path not found: $FRONTEND_PATH (skipping)"
+    error "Frontend path not found: $FRONTEND_PATH"
   fi
 
   # Build Backend
@@ -122,7 +127,7 @@ build_images() {
     docker build -t sgpj-backend:latest .
     success "Backend image built"
   else
-    warn "Backend path not found: $BACKEND_PATH (skipping)"
+    error "Backend path not found: $BACKEND_PATH"
   fi
 
   # Build Agent
@@ -132,7 +137,7 @@ build_images() {
     docker build --platform linux/amd64 -t sgpj-agent:latest .
     success "Agent image built"
   else
-    warn "Agent path not found: $AGENT_PATH (skipping)"
+    error "Agent path not found: $AGENT_PATH"
   fi
 
   cd "$TERRAFORM_DIR"
@@ -196,8 +201,44 @@ terraform_apply() {
     warn "Please create terraform.tfvars from terraform.tfvars.example"
   fi
 
-  terraform apply -auto-approve
+  terraform apply
   success "Terraform apply completed"
+}
+
+# Refresh app containers on already-running EC2s through Systems Manager.
+refresh_services() {
+  local component instance_ids command_id instance_id status attempt
+  for component in frontend backend; do
+    if [[ "$component" == "backend" && -z "$(terraform output -raw app_secrets_arn 2>/dev/null || true)" ]]; then
+      warn "Skipping Backend/Agent container refresh: app_secrets_arn is not configured."
+      continue
+    fi
+
+    instance_ids=$(aws ec2 describe-instances \
+      --filters "Name=tag:Name,Values=${PROJECT_NAME}-${component}" "Name=instance-state-name,Values=running" \
+      --query 'Reservations[].Instances[].InstanceId' --output text 2>/dev/null || true)
+    [[ -z "$instance_ids" || "$instance_ids" == "None" ]] && { warn "No running ${component} instances found; first boot will use the new image."; continue; }
+
+    for instance_id in $instance_ids; do
+      if ! command_id=$(aws ssm send-command --instance-ids "$instance_id" \
+        --document-name AWS-RunShellScript \
+        --parameters "commands=[\"sudo /usr/local/bin/sgpj-deploy-${component}\"]" \
+        --query 'Command.CommandId' --output text 2>/dev/null); then
+        warn "SSM is not ready on $instance_id; cloud-init will pull the published image on first boot."
+        continue
+      fi
+
+      status="Pending"
+      for attempt in $(seq 1 36); do
+        status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance_id" \
+          --query Status --output text 2>/dev/null || echo "Pending")
+        [[ "$status" == "Success" || "$status" == "Failed" || "$status" == "Cancelled" || "$status" == "TimedOut" ]] && break
+        sleep 5
+      done
+      [[ "$status" == "Success" ]] || error "${component} refresh failed on $instance_id (SSM status: $status)"
+      success "${component} refreshed on $instance_id"
+    done
+  done
 }
 
 # Run Terraform destroy
@@ -205,7 +246,7 @@ terraform_destroy() {
   info "Running Terraform destroy..."
   cd "$TERRAFORM_DIR"
 
-  terraform destroy -auto-approve
+  terraform destroy
   success "Terraform destroy completed"
 }
 
@@ -243,9 +284,12 @@ main() {
       ;;
     deploy)
       terraform_init
+      terraform_apply
+      REGION="$(terraform output -raw aws_region)"
+      PROJECT_NAME="$(terraform output -raw project_name)"
       build_images
       push_images
-      terraform_apply
+      refresh_services
       ;;
     *)
       echo ""

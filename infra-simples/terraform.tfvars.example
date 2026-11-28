@@ -39,9 +39,8 @@ instance_type = "t3.small"
 backend_instance_type = "t3.medium"
 db_instance_type = "t3.medium"
 
-# AWS Key Pair name (for SSH access to EC2 instances)
-# IMPORTANT: This key pair must already exist in your AWS account
-key_name = "vockey"
+# EC2 key pair is optional. Administration uses SSM Session Manager.
+# key_name = "my-key-pair"
 
 # AMI ID (Ubuntu 20.04 LTS - update if needed for your region)
 ami_id = "ami-0ec10929233384c7f"
@@ -53,5 +52,16 @@ observability_instance_type = "t3.medium"
 
 # Database Configuration
 db_username = "admin"
-db_password = "your_secure_password_here"
 db_name = "sgpj"
+
+# Secret and HTTPS configuration
+# Create a Secrets Manager JSON secret before enabling application containers.
+# See README.md for required keys; do not place values in terraform.tfvars.
+app_secrets_arn = ""
+
+# ACM certificate ARN in this AWS region. HTTPS is enabled and HTTP redirects
+# to HTTPS when this is set; production requires a certificate.
+acm_certificate_arn = ""
+
+frontend_instance_count = 2
+admin_cidr = "127.0.0.1/32"

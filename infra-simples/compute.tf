@@ -2,30 +2,39 @@
 # EC2 Instances
 # ------------------------------------------------------------------------------
 
-# Frontend EC2 Instance (1 instance in public subnet)
+# Preserve the original singleton address when the frontend becomes a small pool.
+moved {
+  from = aws_instance.frontend
+  to   = aws_instance.frontend[0]
+}
+
+# Frontend EC2 instances (private subnets; traffic enters through the public ALB)
 resource "aws_instance" "frontend" {
+  count                  = var.frontend_instance_count
   ami                    = var.ami_id
   instance_type          = var.instance_type
   key_name               = var.key_name
-  subnet_id              = aws_subnet.public[0].id
+  subnet_id              = aws_subnet.private[count.index % length(aws_subnet.private)].id
   vpc_security_group_ids = [aws_security_group.app.id]
 
-  associate_public_ip_address = true
+  associate_public_ip_address = false
+  iam_instance_profile        = aws_iam_instance_profile.ec2.name
 
-  user_data = <<-EOF
-              #!/bin/bash
-              apt-get update
-              apt-get install -y docker.io docker-compose
-              systemctl start docker
-              systemctl enable docker
-              EOF
+  user_data = templatefile("${path.module}/scripts/frontend.sh.tftpl", {
+    region             = var.region
+    frontend_image     = aws_ecr_repository.frontend.repository_url
+    backend_private_ip = aws_instance.backend.private_ip
+    project_name       = var.project_name
+  })
+
+  user_data_replace_on_change = true
 
   tags = {
     Name = "${var.project_name}-frontend"
   }
 }
 
-# Backend EC2 Instance (1 instance in private subnet with MySQL)
+# Backend EC2 runs the Java API, Agent-Backend, MySQL and RabbitMQ on a private Docker network.
 resource "aws_instance" "backend" {
   ami                    = var.ami_id
   instance_type          = var.backend_instance_type
@@ -34,22 +43,17 @@ resource "aws_instance" "backend" {
   vpc_security_group_ids = [aws_security_group.backend.id]
 
   associate_public_ip_address = false
+  iam_instance_profile        = aws_iam_instance_profile.backend.name
 
-  user_data = <<-EOF
-              #!/bin/bash
-              apt-get update
-              apt-get install -y docker.io docker-compose
-              systemctl start docker
-              systemctl enable docker
-              docker run -d \
-                --name mysql \
-                -e MYSQL_ROOT_PASSWORD="${var.db_password}" \
-                -e MYSQL_DATABASE="${var.db_name}" \
-                -e MYSQL_USER="${var.db_username}" \
-                -e MYSQL_PASSWORD="${var.db_password}" \
-                -p 3306:3306 \
-                mysql:8.0
-              EOF
+  user_data = templatefile("${path.module}/scripts/backend.sh.tftpl", {
+    region          = var.region
+    project_name    = var.project_name
+    backend_image   = aws_ecr_repository.backend.repository_url
+    agent_image     = aws_ecr_repository.agent.repository_url
+    app_secrets_arn = var.app_secrets_arn
+    db_name         = var.db_name
+    db_username     = var.db_username
+  })
 
   tags = {
     Name = "${var.project_name}-backend"
@@ -64,6 +68,7 @@ resource "aws_instance" "observability" {
   key_name               = var.key_name
   subnet_id              = aws_subnet.public[0].id
   vpc_security_group_ids = var.enable_observability ? [aws_security_group.observability[0].id] : []
+  iam_instance_profile   = aws_iam_instance_profile.ec2.name
 
   associate_public_ip_address = true
 
