@@ -11,6 +11,9 @@
 - name: 2. Subir Banco de Dados MySQL na instancia db
   import_playbook: db.yml
 
+- name: 2.5. Subir Redis Cache na instancia de observabilidade (Opcional)
+  import_playbook: redis.yml
+
 - name: 3. Subir Stack do Backend (Spring Boot + RabbitMQ) nas instancias de backend
   import_playbook: backend.yml
 

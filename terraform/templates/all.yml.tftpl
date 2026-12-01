@@ -37,3 +37,9 @@ backup_sns_topic_arn: "${backup_sns_topic_arn}"
 # -- Configuracao de Observabilidade (Opcional) -----------------------------
 enable_observability: ${enable_observability}
 observability_host: "${observability_ip}"
+
+# -- Configuracao do Redis (EC2 dedicada) -----------------------------------
+enable_redis: ${enable_redis}
+redis_host: "${redis_ip}"
+redis_port: 6379
+redis_password: "${redis_password}"

@@ -1,0 +1,8 @@
+---
+- name: Provisionar Redis Cache na EC2 dedicada
+  hosts: redis
+  become: true
+
+  roles:
+    - role: redis
+      when: enable_redis | default(false) | bool

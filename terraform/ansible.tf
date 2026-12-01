@@ -15,6 +15,8 @@ resource "local_file" "ansible_inventory" {
     db_private_ip           = module.compute.db_private_ip
     enable_observability    = var.enable_observability
     observability_public_ip = var.enable_observability ? module.compute.observability_public_ip : ""
+    enable_redis            = var.enable_redis
+    redis_private_ip        = var.enable_redis ? module.compute.redis_private_ip : ""
     efs_dns_name            = aws_efs_file_system.app_efs.dns_name
     key_name                = var.Key-All
   })
@@ -39,6 +41,9 @@ resource "local_file" "ansible_vars" {
     ecr_agent_url        = aws_ecr_repository.agent.repository_url
     enable_observability = var.enable_observability
     observability_ip     = var.enable_observability ? module.compute.observability_private_ip : ""
+    enable_redis         = var.enable_redis
+    redis_ip             = var.enable_redis ? module.compute.redis_private_ip : ""
+    redis_password       = var.redis_password
     bronze_bucket        = local.bronze_bucket
 
     database_backup_bucket = local.database_backup_bucket

@@ -249,6 +249,39 @@ resource "aws_security_group" "observability" {
   tags = { Name = "observability" }
 }
 
+# -- EC2 Redis Cache (Privada) -----------------------------------------------
+resource "aws_security_group" "redis" {
+  count       = var.enable_redis ? 1 : 0
+  name        = "redis-private"
+  description = "Security group da instancia dedicada do Redis Cache - restrito a VPC"
+  vpc_id      = aws_vpc.sgpj_vpc.id
+
+  ingress {
+    description = "SSH via VPC/Bastion"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  ingress {
+    description = "Redis Cache (acesso privado do Backend na VPC)"
+    from_port   = 6379
+    to_port     = 6379
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = { Name = "redis-private" }
+}
+
 # -- EFS ---------------------------------------------------------------------
 resource "aws_security_group" "efs" {
   name        = "efs"

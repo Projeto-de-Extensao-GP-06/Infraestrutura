@@ -83,6 +83,17 @@ output "observability_private_ip" {
   value       = try(aws_instance.observability[0].private_ip, "")
 }
 
+# -- Outputs da Instancia do Redis Cache --------------------------------------
+output "redis_instance_id" {
+  description = "ID da instancia ec2-redis (ou string vazia se desabilitada)"
+  value       = try(aws_instance.redis[0].id, "")
+}
+
+output "redis_private_ip" {
+  description = "IP privado da instancia ec2-redis (ou string vazia se desabilitada)"
+  value       = try(aws_instance.redis[0].private_ip, "")
+}
+
 # -- Outputs do Application Load Balancer -------------------------------------
 output "alb_dns_name" {
   description = "DNS publico do Application Load Balancer"
