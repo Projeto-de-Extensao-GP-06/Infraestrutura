@@ -59,6 +59,11 @@ services:
       RABBITMQ_PORT: "5672"
       RABBITMQ_USERNAME: "{{ rabbitmq_user | default('guest') }}"
       RABBITMQ_PASSWORD: "{{ rabbitmq_password | default('guest') }}"
+      CACHE_TYPE: "{{ 'redis' if (enable_redis | default(false) | bool and redis_host | default('') != '') else 'none' }}"
+      REDIS_HOST: "{{ redis_host | default('localhost') }}"
+      REDIS_PORT: "{{ redis_port | default('6379') }}"
+      REDIS_PASSWORD: "{{ redis_password | default('sgpj_redis_dev') }}"
+      REDIS_TIMEOUT: "2000ms"
       JWT_VALIDITY: "900"
       JWT_REFRESH_VALIDITY: "816400"
 {% if backend_jwt_secret is defined and backend_jwt_secret %}

@@ -41,6 +41,29 @@ resource "aws_instance" "observability" {
   tags = var.observability_config.tags
 }
 
+# -- Instancia do Redis Cache (Privada - Condicional) -------------------------
+resource "aws_instance" "redis" {
+  count = var.enable_redis && var.redis_config != null ? 1 : 0
+
+  ami                         = var.ami_id
+  instance_type               = coalesce(var.redis_config.instance_type, var.instance_type)
+  key_name                    = var.key_name
+  subnet_id                   = var.redis_config.subnet_id
+  vpc_security_group_ids      = var.redis_config.vpc_security_group_ids
+  associate_public_ip_address = false
+  iam_instance_profile        = var.redis_config.iam_instance_profile
+  user_data                   = var.user_data_path != "" ? file(var.user_data_path) : null
+
+  root_block_device {
+    volume_size           = 15
+    volume_type           = "gp3"
+    delete_on_termination = true
+    tags                  = { Name = "ebs-redis-sgpj" }
+  }
+
+  tags = var.redis_config.tags
+}
+
 # -- Application Load Balancer (ALB) ------------------------------------------
 resource "aws_lb" "app" {
   name               = "alb-app"

@@ -14,9 +14,17 @@ ec2-backend-b ansible_host=${backend_b_private_ip} az=b
 [db]
 ec2-db ansible_host=${db_private_ip}
 
+%{ if enable_redis ~}
+[redis]
+ec2-redis ansible_host=${redis_private_ip}
+%{ endif ~}
+
 [private:children]
 backend
 db
+%{ if enable_redis ~}
+redis
+%{ endif ~}
 
 [all:vars]
 ansible_user=ubuntu

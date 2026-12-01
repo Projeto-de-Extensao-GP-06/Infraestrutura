@@ -75,6 +75,20 @@ module "compute" {
     }
   } : null
 
+  # Configuracao condicional do Redis Cache (EC2 dedicada privada)
+  enable_redis = var.enable_redis
+  redis_config = var.enable_redis ? {
+    subnet_id              = aws_subnet.private_backend_a.id
+    vpc_security_group_ids = [aws_security_group.redis[0].id]
+    instance_type          = var.redis_instance_type
+    iam_instance_profile   = var.observability_existing_instance_profile_name
+    tags = {
+      Name        = "ec2-redis"
+      Environment = "production"
+      Role        = "redis"
+    }
+  } : null
+
   # Application Load Balancer
   alb_security_group_id = aws_security_group.alb.id
   alb_subnet_ids        = [aws_subnet.public_a.id, aws_subnet.public_b.id]

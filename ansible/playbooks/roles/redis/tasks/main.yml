@@ -1,0 +1,42 @@
+---
+- name: Criar diretorio do Redis na EC2 de Observabilidade
+  ansible.builtin.file:
+    path: /opt/redis
+    state: directory
+    mode: "0755"
+
+- name: Gerar docker-compose.yml do Redis
+  ansible.builtin.copy:
+    dest: /opt/redis/docker-compose.yml
+    mode: "0644"
+    content: |
+      services:
+        redis:
+          image: redis:8.8-alpine
+          container_name: sgpj-redis
+          restart: unless-stopped
+          ports:
+            - "6379:6379"
+          command:
+            - redis-server
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - 256mb
+            - --maxmemory-policy
+            - allkeys-lru
+            - --requirepass
+            - "{{ redis_password | default('sgpj_redis_prod') }}"
+          healthcheck:
+            test: ["CMD-SHELL", "redis-cli -a {{ redis_password | default('sgpj_redis_prod') }} --no-auth-warning ping | grep -q PONG"]
+            interval: 15s
+            timeout: 5s
+            retries: 5
+            start_period: 10s
+
+- name: Subir container Redis com Docker Compose
+  ansible.builtin.command:
+    cmd: docker compose up -d
+    chdir: /opt/redis
+  register: redis_up
+  changed_when: "'Started' in redis_up.stderr or 'Created' in redis_up.stderr or 'Recreated' in redis_up.stderr"

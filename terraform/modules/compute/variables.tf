@@ -55,6 +55,25 @@ variable "observability_config" {
   default = null
 }
 
+# -- Configuracao da Instancia do Redis Cache (Opcional) ---------------------
+variable "enable_redis" {
+  description = "Se true, provisiona a instancia dedicada do Redis Cache"
+  type        = bool
+  default     = false
+}
+
+variable "redis_config" {
+  description = "Configuracoes para a instancia do Redis Cache"
+  type = object({
+    subnet_id              = string
+    vpc_security_group_ids = list(string)
+    instance_type          = optional(string, null)
+    iam_instance_profile   = string
+    tags                   = map(string)
+  })
+  default = null
+}
+
 # -- Configuracao do Application Load Balancer --------------------------------
 variable "alb_security_group_id" {
   description = "Security Group ID para o Application Load Balancer"

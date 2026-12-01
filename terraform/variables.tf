@@ -93,9 +93,28 @@ variable "force_observability_aws_integrations" {
 }
 
 variable "enable_observability" {
-  description = "Define se a infraestrutura de observabilidade (EC2 Grafana/Prometheus/Loki) deve ser provisionada"
+  description = "Define se a infraestrutura de observabilidade (EC2 Grafana/Prometheus/Loki/Redis) deve ser provisionada"
   type        = bool
   default     = true
+}
+
+variable "enable_redis" {
+  description = "Define se a EC2 dedicada para o Redis Cache deve ser provisionada"
+  type        = bool
+  default     = true
+}
+
+variable "redis_instance_type" {
+  description = "Tipo da instancia EC2 dedicada para o Redis Cache"
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "redis_password" {
+  description = "Senha de autenticacao do Redis hospedado na EC2 dedicada"
+  type        = string
+  sensitive   = true
+  default     = "sgpj_redis_prod"
 }
 
 variable "enable_datalake_pipeline" {
