@@ -106,6 +106,12 @@ services:
 {% elif cloudflare_secret_key is defined and cloudflare_secret_key %}
       CLOUDFLARE_SECRET_KEY: "{{ cloudflare_secret_key }}"
 {% endif %}
+{% if spring_mail_username is defined and spring_mail_username %}
+      SPRING_MAIL_USERNAME: "{{ spring_mail_username }}"
+{% endif %}
+{% if spring_mail_password is defined and spring_mail_password %}
+      SPRING_MAIL_PASSWORD: "{{ spring_mail_password }}"
+{% endif %}
     volumes:
       - /mnt/efs-sgpj/volumes/backend/logs:/app/logs
       - /mnt/efs-sgpj/volumes/backend/uploads:/app/uploads
