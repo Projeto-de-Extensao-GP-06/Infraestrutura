@@ -105,8 +105,9 @@ variable "admin_cidr" {
 }
 
 variable "ami_id" {
-  description = "AMI ID for EC2 instances (Ubuntu 20.04)"
-  default     = "ami-0ec10929233384c7f"
+  description = "Optional AMI ID for EC2 instances. If empty, uses the latest Ubuntu 20.04 LTS AMI for the configured region."
+  type        = string
+  default     = ""
 }
 
 variable "enable_observability" {
@@ -128,4 +129,17 @@ variable "db_username" {
 variable "db_name" {
   description = "Database name"
   default     = "sgpj"
+}
+
+variable "existing_instance_profile_name" {
+  description = "Existing IAM instance profile name (e.g. LabInstanceProfile on AWS Academy). If empty, Terraform creates dedicated IAM roles and instance profiles."
+  type        = string
+  default     = "LabInstanceProfile"
+}
+
+variable "app_secrets" {
+  description = "Map of application secrets stored in AWS Secrets Manager when app_secrets_arn is empty."
+  type        = map(string)
+  sensitive   = true
+  default     = {}
 }

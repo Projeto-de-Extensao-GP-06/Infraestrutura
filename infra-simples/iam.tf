@@ -1,6 +1,8 @@
 # EC2 instances use instance roles for ECR, SSM and (backend only) app secrets.
+# When existing_instance_profile_name is set (e.g. LabInstanceProfile on AWS Academy), skip creating new IAM resources.
 resource "aws_iam_role" "ec2" {
-  name = "${var.project_name}-infra-simples-ec2"
+  count = var.existing_instance_profile_name == "" ? 1 : 0
+  name  = "${var.project_name}-infra-simples-ec2"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -12,7 +14,8 @@ resource "aws_iam_role" "ec2" {
 }
 
 resource "aws_iam_role" "backend" {
-  name = "${var.project_name}-infra-simples-backend"
+  count = var.existing_instance_profile_name == "" ? 1 : 0
+  name  = "${var.project_name}-infra-simples-backend"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -24,18 +27,21 @@ resource "aws_iam_role" "backend" {
 }
 
 resource "aws_iam_role_policy_attachment" "ssm" {
-  role       = aws_iam_role.ec2.name
+  count      = var.existing_instance_profile_name == "" ? 1 : 0
+  role       = aws_iam_role.ec2[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
 resource "aws_iam_role_policy_attachment" "backend_ssm" {
-  role       = aws_iam_role.backend.name
+  count      = var.existing_instance_profile_name == "" ? 1 : 0
+  role       = aws_iam_role.backend[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
 resource "aws_iam_role_policy" "ecr_pull" {
-  name = "ecr-pull"
-  role = aws_iam_role.ec2.id
+  count = var.existing_instance_profile_name == "" ? 1 : 0
+  name  = "ecr-pull"
+  role  = aws_iam_role.ec2[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -51,8 +57,9 @@ resource "aws_iam_role_policy" "ecr_pull" {
 }
 
 resource "aws_iam_role_policy" "backend_ecr_pull" {
-  name = "ecr-pull"
-  role = aws_iam_role.backend.id
+  count = var.existing_instance_profile_name == "" ? 1 : 0
+  name  = "ecr-pull"
+  role  = aws_iam_role.backend[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -68,9 +75,9 @@ resource "aws_iam_role_policy" "backend_ecr_pull" {
 }
 
 resource "aws_iam_role_policy" "read_app_secret" {
-  count = var.app_secrets_arn == "" ? 0 : 1
+  count = var.existing_instance_profile_name == "" && var.app_secrets_arn != "" ? 1 : 0
   name  = "read-app-secret"
-  role  = aws_iam_role.backend.id
+  role  = aws_iam_role.backend[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -82,11 +89,13 @@ resource "aws_iam_role_policy" "read_app_secret" {
 }
 
 resource "aws_iam_instance_profile" "ec2" {
-  name = "${var.project_name}-infra-simples-ec2"
-  role = aws_iam_role.ec2.name
+  count = var.existing_instance_profile_name == "" ? 1 : 0
+  name  = "${var.project_name}-infra-simples-ec2"
+  role  = aws_iam_role.ec2[0].name
 }
 
 resource "aws_iam_instance_profile" "backend" {
-  name = "${var.project_name}-infra-simples-backend"
-  role = aws_iam_role.backend.name
+  count = var.existing_instance_profile_name == "" ? 1 : 0
+  name  = "${var.project_name}-infra-simples-backend"
+  role  = aws_iam_role.backend[0].name
 }

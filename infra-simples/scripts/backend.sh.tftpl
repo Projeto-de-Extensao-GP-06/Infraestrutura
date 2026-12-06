@@ -21,6 +21,8 @@ BACKEND_IMAGE='${backend_image}'
 AGENT_IMAGE='${agent_image}'
 CONF
 chmod 0600 /etc/sgpj/runtime.conf
+printf '%s' '${schema_sql_b64}' | base64 -d >/etc/sgpj/schema.sql
+chmod 0644 /etc/sgpj/schema.sql
 
 cat >/usr/local/bin/sgpj-deploy-backend <<'DEPLOY'
 #!/usr/bin/env bash
@@ -50,6 +52,7 @@ docker volume create sgpj-rabbitmq >/dev/null
 if ! docker container inspect sgpj-mysql >/dev/null 2>&1; then
   docker run -d --name sgpj-mysql --network sgpj --network-alias mysql --restart unless-stopped \
     -v sgpj-mysql:/var/lib/mysql \
+    -v /etc/sgpj/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro \
     -e MYSQL_ROOT_PASSWORD="$DB_PASSWORD" -e MYSQL_DATABASE="$DB_NAME" \
     -e MYSQL_USER="$DB_USERNAME" -e MYSQL_PASSWORD="$DB_PASSWORD" mysql:8.0
 fi
